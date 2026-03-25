@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Planning Baseline and Codebase Mapping** - Establish planning artifacts and baseline architecture/risk visibility. (completed 2026-03-25)
 - [x] **Phase 2: Backend Runtime Reliability** - Stabilize startup/config/runtime concerns in core backend services. (completed 2026-03-25)
 - [x] **Phase 3: Conversation and Voice Pipeline Hardening** - Improve ASR/LLM/TTS pipeline reliability and verification. (completed 2026-03-25)
-- [ ] **Phase 4: UX and Release Readiness** - Harden frontend/desktop experience and release-facing quality checks.
+- [ ] **Phase 4: UX and Release Readiness** - Harden frontend/desktop experience and release-facing quality checks. (awaiting human verification)
 
 ## Phase Details
 
@@ -69,11 +69,11 @@ Plans:
   1. Frontend and desktop hardening scope is implemented through phase plans.
   2. Release-readiness checks are captured and executed.
   3. User-facing success criteria are explicitly verified before completion.
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 04-01: Execute UX hardening tasks.
-- [ ] 04-02: Complete release-readiness verification and closure.
+- [x] 04-01-PLAN.md: Harden web-tool UX with readiness visibility and backend readiness route.
+- [x] 04-02-PLAN.md: Add release-readiness automation script, checklist, and regression matrix.
 
 ## Progress
 
@@ -85,4 +85,4 @@ Phases execute in numeric order: 2 -> 2.1 -> 2.2 -> 3 -> 3.1 -> 4
 | 1. Planning Baseline and Codebase Mapping | 2/2 | Complete | 2026-03-25 |
 | 2. Backend Runtime Reliability | 2/2 | Complete | 2026-03-25 |
 | 3. Conversation and Voice Pipeline Hardening | 2/2 | Complete | 2026-03-25 |
-| 4. UX and Release Readiness | 0/2 | Not started | - |
+| 4. UX and Release Readiness | 2/2 | Awaiting verification | - |

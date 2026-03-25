@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-03-25)
 ## Current Position
 
 Phase: 4 of 4 (UX and Release Readiness)
-Plan: 0 of TBD in current phase
-Status: Ready for planning
-Last activity: 2026-03-25 - Completed Phase 3 companion profile delivery and pipeline hardening
+Plan: 2 of 2 in current phase
+Status: Awaiting human verification (automated checks passed)
+Last activity: 2026-03-25 - Executed plans 04-01 and 04-02; generated 04-VERIFICATION.md with human checkpoints
 
-Progress: [########--] 80%
+Progress: [#########-] 95%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 6
-- Average duration: 39 min
-- Total execution time: 4.0 hours
+- Total plans completed: 8
+- Average duration: 32 min
+- Total execution time: 4.2 hours
 
 **By Phase:**
 
@@ -30,10 +30,11 @@ Progress: [########--] 80%
 | 1 | 2 | 44 min | 22 min |
 | 2 | 2 | 110 min | 55 min |
 | 3 | 2 | 83 min | 41 min |
+| 4 | 2 | 15 min | 8 min |
 
 **Recent Trend:**
-- Last 5 plans: 24 min, 48 min, 62 min, 34 min, 49 min
-- Trend: Stabilizing around medium-complexity execution windows
+- Last 5 plans: 62 min, 34 min, 49 min, 7 min, 8 min
+- Trend: Stable with continued fast turnaround on focused UX/release plans
 
 *Updated after each plan completion*
 
@@ -52,18 +53,22 @@ Recent decisions affecting current work:
 - [Phase 3]: Ship PT-BR companion profile as opt-in config/prompt artifacts without overwriting existing profiles.
 - [Phase 3]: Enforce deterministic turn finalization with playback timeout fallback and single-turn task guards.
 - [Phase 3]: Normalize raw audio and switch to chunk accumulation for safer ASR handoff performance.
+- [Phase 04]: Added /readiness endpoint combining runtime health and web_tool artifact checks for UX smoke checks.
+- [Phase 04]: Standardized web tool ASR/TTS statuses to loading, ready, no speech detected, error, and reconnecting with actionable guidance.
+- [Phase 04]: Added deterministic release-readiness checker with offline artifact checks and optional --base-url live endpoint smoke checks.
+- [Phase 04]: Mapped UXRL-01/02/03 to command-level release checklist gates and matrix-based smoke pass criteria for Phase 4 closure evidence.
 
 ### Pending Todos
 
-None yet.
+- Run Phase 4 human verification checklist from `.planning/phases/04-ux-and-release-readiness/04-VERIFICATION.md`.
 
 ### Blockers/Concerns
 
-- Git commits are currently blocked in this repository until local `user.name` and `user.email` are configured.
 - Runtime config validation command requires dependencies not installed in this environment (`pydantic` missing).
+- Phase 4 closure is pending human runtime/UX checks (status `human_needed` in `04-VERIFICATION.md`).
 
 ## Session Continuity
 
-Last session: 2026-03-25 19:45
-Stopped at: Phase 3 execution complete
-Resume file: .planning/ROADMAP.md
+Last session: 2026-03-25 21:48
+Stopped at: Awaiting human verification for Phase 4 closure
+Resume file: .planning/phases/04-ux-and-release-readiness/04-VERIFICATION.md
