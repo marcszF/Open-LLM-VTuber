@@ -151,11 +151,21 @@ class EdgeTTSConfig(I18nMixin):
     """Configuration for Edge TTS."""
 
     voice: str = Field(..., alias="voice")
+    rate: str = Field("+0%", alias="rate")
+    pitch: str = Field("+0Hz", alias="pitch")
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "voice": Description(
             en="Voice name to use for Edge TTS (use 'edge-tts --list-voices' to list available voices)",
             zh="Edge TTS 使用的语音名称（使用 'edge-tts --list-voices' 列出可用语音）",
+        ),
+        "rate": Description(
+            en="Speaking rate for Edge TTS (example: '+0%', '-10%')",
+            zh="Edge TTS 语速（例如 '+0%'、'-10%'）",
+        ),
+        "pitch": Description(
+            en="Pitch for Edge TTS (example: '+0Hz', '-20Hz')",
+            zh="Edge TTS 音高（例如 '+0Hz'、'-20Hz'）",
         ),
     }
 
@@ -680,12 +690,22 @@ class CartesiaTTSConfig(I18nMixin):
     }
 
 
+class Pyttsx3TTSConfig(I18nMixin):
+    """Configuration for local pyttsx3 TTS.
+
+    This backend currently does not require user-facing options.
+    """
+
+    DESCRIPTIONS: ClassVar[Dict[str, Description]] = {}
+
+
 class TTSConfig(I18nMixin):
     """Configuration for Text-to-Speech."""
 
     tts_model: Literal[
         "azure_tts",
         "bark_tts",
+        "pyttsx3_tts",
         "edge_tts",
         "cosyvoice_tts",
         "cosyvoice2_tts",
@@ -706,6 +726,9 @@ class TTSConfig(I18nMixin):
 
     azure_tts: Optional[AzureTTSConfig] = Field(None, alias="azure_tts")
     bark_tts: Optional[BarkTTSConfig] = Field(None, alias="bark_tts")
+    pyttsx3_tts: Pyttsx3TTSConfig = Field(
+        default_factory=Pyttsx3TTSConfig, alias="pyttsx3_tts"
+    )
     edge_tts: Optional[EdgeTTSConfig] = Field(None, alias="edge_tts")
     cosyvoice_tts: Optional[CosyvoiceTTSConfig] = Field(None, alias="cosyvoice_tts")
     cosyvoice2_tts: Optional[Cosyvoice2TTSConfig] = Field(None, alias="cosyvoice2_tts")
@@ -733,6 +756,9 @@ class TTSConfig(I18nMixin):
         ),
         "azure_tts": Description(en="Configuration for Azure TTS", zh="Azure TTS 配置"),
         "bark_tts": Description(en="Configuration for Bark TTS", zh="Bark TTS 配置"),
+        "pyttsx3_tts": Description(
+            en="Configuration for local pyttsx3 TTS", zh="本地 pyttsx3 TTS 配置"
+        ),
         "edge_tts": Description(en="Configuration for Edge TTS", zh="Edge TTS 配置"),
         "cosyvoice_tts": Description(
             en="Configuration for Cosyvoice TTS", zh="Cosyvoice TTS 配置"
@@ -780,6 +806,8 @@ class TTSConfig(I18nMixin):
             values.azure_tts.model_validate(values.azure_tts.model_dump())
         elif tts_model == "bark_tts" and values.bark_tts is not None:
             values.bark_tts.model_validate(values.bark_tts.model_dump())
+        elif tts_model == "pyttsx3_tts":
+            values.pyttsx3_tts.model_validate(values.pyttsx3_tts.model_dump())
         elif tts_model == "edge_tts" and values.edge_tts is not None:
             values.edge_tts.model_validate(values.edge_tts.model_dump())
         elif tts_model == "cosyvoice_tts" and values.cosyvoice_tts is not None:

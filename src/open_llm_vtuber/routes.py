@@ -93,6 +93,16 @@ def init_webtool_routes(default_context_cache: ServiceContext) -> APIRouter:
         """Redirect /web_tool to /web_tool/index.html"""
         return Response(status_code=302, headers={"Location": "/web-tool/index.html"})
 
+    @router.get("/health")
+    async def runtime_health():
+        """Get runtime initialization and component health status."""
+        return JSONResponse(
+            {
+                "type": "health",
+                "runtime": default_context_cache.get_runtime_health(),
+            }
+        )
+
     @router.get("/live2d-models/info")
     async def get_live2d_folder_info():
         """Get information about available Live2D models"""
@@ -178,6 +188,9 @@ def init_webtool_routes(default_context_cache: ServiceContext) -> APIRouter:
             text = await default_context_cache.asr_engine.async_transcribe_np(
                 audio_array
             )
+            if not text.strip():
+                logger.warning("ASR returned empty transcription for provided audio.")
+                return {"text": "", "status": "no_speech_detected"}
             logger.info(f"Transcription result: {text}")
             return {"text": text}
 

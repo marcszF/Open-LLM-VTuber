@@ -15,6 +15,8 @@ from ..live2d_model import Live2dModel
 from ..tts.tts_interface import TTSInterface
 from ..utils.stream_audio import prepare_audio_payload
 
+PLAYBACK_ACK_TIMEOUT_SECONDS = 8.0
+
 
 # Convert class methods to standalone functions
 def create_batch_input(
@@ -164,6 +166,7 @@ async def finalize_conversation_turn(
     websocket_send: WebSocketSend,
     client_uid: str,
     broadcast_ctx: Optional[BroadcastContext] = None,
+    playback_ack_timeout: float = PLAYBACK_ACK_TIMEOUT_SECONDS,
 ) -> None:
     """Finalize a conversation turn"""
     if tts_manager.task_list:
@@ -171,12 +174,16 @@ async def finalize_conversation_turn(
         await websocket_send(json.dumps({"type": "backend-synth-complete"}))
 
         response = await message_handler.wait_for_response(
-            client_uid, "frontend-playback-complete"
+            client_uid,
+            "frontend-playback-complete",
+            timeout=playback_ack_timeout,
         )
 
         if not response:
-            logger.warning(f"No playback completion response from {client_uid}")
-            return
+            logger.warning(
+                f"No playback completion response from {client_uid} "
+                f"within {playback_ack_timeout:.1f}s; continuing turn finalization."
+            )
 
     await websocket_send(json.dumps({"type": "force-new-message"}))
 

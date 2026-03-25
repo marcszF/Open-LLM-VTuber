@@ -11,7 +11,8 @@ from loguru import logger
 from upgrade_codes.upgrade_manager import UpgradeManager
 
 from src.open_llm_vtuber.server import WebSocketServer
-from src.open_llm_vtuber.config_manager import Config, read_yaml, validate_config
+from src.open_llm_vtuber.config_manager import Config
+from src.open_llm_vtuber.utils.startup_preflight import run_startup_preflight
 
 os.environ["HF_HOME"] = str(Path(__file__).parent / "models")
 os.environ["MODELSCOPE_CACHE"] = str(Path(__file__).parent / "models")
@@ -54,11 +55,17 @@ def check_frontend_submodule(lang=None):
     """
     if lang is None:
         lang = upgrade_manager.lang
+    is_zh = lang == "zh"
+    is_ptbr = lang == "pt-br"
 
     frontend_path = Path(__file__).parent / "frontend" / "index.html"
     if not frontend_path.exists():
-        if lang == "zh":
+        if is_zh:
             logger.warning("未找到前端子模块，正在尝试初始化子模块...")
+        elif is_ptbr:
+            logger.warning(
+                "Submódulo do frontend não encontrado; tentando inicializar os submódulos..."
+            )
         else:
             logger.warning(
                 "Frontend submodule not found, attempting to initialize submodules..."
@@ -69,14 +76,18 @@ def check_frontend_submodule(lang=None):
                 ["git", "submodule", "update", "--init", "--recursive"], check=True
             )
             if frontend_path.exists():
-                if lang == "zh":
+                if is_zh:
                     logger.info("👍 前端子模块（和其他子模块）初始化成功。")
+                elif is_ptbr:
+                    logger.info(
+                        "👍 Submódulo do frontend (e os demais submódulos) inicializado com sucesso."
+                    )
                 else:
                     logger.info(
                         "👍 Frontend submodule (and other submodules) initialized successfully."
                     )
             else:
-                if lang == "zh":
+                if is_zh:
                     logger.critical(
                         '子模块初始化失败。\n你之后可能会在浏览器中看到 {{"detail":"Not Found"}} 的错误提示。请检查我们的快速入门指南和常见问题页面以获取更多信息。'
                     )
@@ -85,6 +96,16 @@ def check_frontend_submodule(lang=None):
                         + "你是否手动更改或删除了 `frontend` 文件夹？\n"
                         + "它是一个 Git 子模块 - 你不应该直接修改它。\n"
                         + "如果你这样做了，请使用 `git restore frontend` 丢弃你的更改，然后再试一次。\n"
+                    )
+                elif is_ptbr:
+                    logger.critical(
+                        'Falha ao inicializar os submódulos.\nVocê pode ver {{"detail":"Not Found"}} no navegador. Consulte o guia de início rápido e a página de problemas comuns na documentação.'
+                    )
+                    logger.error(
+                        "Os arquivos do frontend continuam ausentes após a inicialização dos submódulos.\n"
+                        + "Você alterou ou removeu manualmente a pasta `frontend`?\n"
+                        + "Ela é um submódulo Git e não deve ser modificada diretamente.\n"
+                        + "Se isso aconteceu, descarte as alterações com `git restore frontend` e tente novamente.\n"
                     )
                 else:
                     logger.critical(
@@ -97,9 +118,13 @@ def check_frontend_submodule(lang=None):
                         + "If you did, discard your changes with `git restore frontend`, then try again.\n"
                     )
         except Exception as e:
-            if lang == "zh":
+            if is_zh:
                 logger.critical(
                     f'初始化子模块失败: {e}。\n怀疑你跟 GitHub 之间有网络问题。你之后可能会在浏览器中看到 {{"detail":"Not Found"}} 的错误提示。请检查我们的快速入门指南和常见问题页面以获取更多信息。\n'
+                )
+            elif is_ptbr:
+                logger.critical(
+                    f'Falha ao inicializar os submódulos: {e}.\nProvavelmente houve um problema de rede com o GitHub. Você pode ver {{"detail":"Not Found"}} no navegador. Consulte o guia de início rápido e a página de problemas comuns na documentação.\n'
                 )
             else:
                 logger.critical(
@@ -109,6 +134,12 @@ def check_frontend_submodule(lang=None):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Open-LLM-VTuber Server")
+    parser.add_argument(
+        "language",
+        nargs="?",
+        choices=["en", "zh", "pt", "pt-br"],
+        help="Optional UI/config bootstrap language override",
+    )
     parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
     parser.add_argument(
         "--hf_mirror", action="store_true", help="Use Hugging Face mirror"
@@ -135,8 +166,19 @@ def run(console_log_level: str):
 
     atexit.register(WebSocketServer.clean_cache)
 
-    # Load configurations from yaml file
-    config: Config = validate_config(read_yaml("conf.yaml"))
+    preflight_report = run_startup_preflight("conf.yaml")
+    if preflight_report.has_critical:
+        logger.critical(
+            "Startup preflight failed with critical issues. Backend startup is aborted."
+        )
+        sys.exit(1)
+
+    # Load validated configuration from preflight report.
+    config: Config | None = preflight_report.config
+    if config is None:
+        logger.critical("Startup preflight did not return a validated configuration.")
+        sys.exit(1)
+
     server_config = config.system_config
 
     if server_config.enable_proxy:
@@ -166,6 +208,9 @@ def run(console_log_level: str):
 
 if __name__ == "__main__":
     args = parse_args()
+    if args.language:
+        normalized_lang = "pt-br" if args.language == "pt" else args.language
+        upgrade_manager.lang = normalized_lang
     console_log_level = "DEBUG" if args.verbose else "INFO"
     if args.verbose:
         logger.info("Running in verbose mode")

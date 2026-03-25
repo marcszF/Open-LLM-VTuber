@@ -173,7 +173,7 @@ character_config:
   # === Automatic Speech Recognition ===
   asr_config:
     # speech to text model options: 'faster_whisper', 'whisper_cpp', 'whisper', 'azure_asr', 'fun_asr', 'groq_whisper_asr', 'sherpa_onnx_asr'
-    asr_model: 'sherpa_onnx_asr'
+    asr_model: 'faster_whisper'
 
     azure_asr:
       api_key: 'azure_api_key'
@@ -182,12 +182,12 @@ character_config:
 
     # Faster whisper config
     faster_whisper:
-      model_path: 'large-v3-turbo' # model path, name, or id from hf hub
+      model_path: 'small' # multilingual small model for better real-time balance
       download_root: 'models/whisper'
-      language: 'en' # en, zh, or something else. put nothing for auto-detect.
+      language: 'en' # force language for stability; set empty for auto-detect if needed
       device: 'auto' # cpu, cuda, or auto. faster-whisper doesn't support mps
       compute_type: 'int8'
-      prompt: '' # You can put a prompt here to help the model understand the context of the audio
+      prompt: '' # optional context prompt
 
     whisper_cpp:
       # all available models are listed on https://abdeladim-s.github.io/pywhispercpp/#pywhispercpp.constants.AVAILABLE_MODELS
@@ -293,6 +293,8 @@ character_config:
       # Check out doc at https://github.com/rany2/edge-tts
       # Use `edge-tts --list-voices` to list all available voices
       voice: 'en-US-AvaMultilingualNeural' # 'en-US-AvaMultilingualNeural' #'zh-CN-XiaoxiaoNeural' # 'ja-JP-NanamiNeural'
+      rate: '+0%' # speaking speed adjustment
+      pitch: '+0Hz' # pitch adjustment
 
     # pyttsx3_tts doesn't have any config.
 

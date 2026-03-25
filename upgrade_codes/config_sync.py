@@ -1,11 +1,13 @@
 import os
 import shutil
+from typing import Any
 from upgrade_codes.upgrade_core.constants import (
     USER_CONF,
     BACKUP_CONF,
     TEXTS,
     ZH_DEFAULT_CONF,
     EN_DEFAULT_CONF,
+    PTBR_DEFAULT_CONF,
     TEXTS_COMPARE,
     TEXTS_MERGE,
 )
@@ -22,8 +24,13 @@ from packaging import version
 class ConfigSynchronizer:
     def __init__(self, lang="en", logger=logging.getLogger(__name__)):
         self.lang = lang
-        self.texts = TEXTS[lang]
-        self.default_path = ZH_DEFAULT_CONF if lang == "zh" else EN_DEFAULT_CONF
+        self.texts = TEXTS.get(lang, TEXTS["en"])
+        if lang == "zh":
+            self.default_path = ZH_DEFAULT_CONF
+        elif lang == "pt-br":
+            self.default_path = PTBR_DEFAULT_CONF
+        else:
+            self.default_path = EN_DEFAULT_CONF
         self.yaml = YAML()
         self.yaml.preserve_quotes = True
         self.user_path = USER_CONF
@@ -32,6 +39,54 @@ class ConfigSynchronizer:
         self.texts_compare = TEXTS_COMPARE.get(lang, TEXTS_COMPARE["en"])
         self.logger = logger
         self.upgrade_utils = UpgradeUtility(self.logger, self.lang)
+
+    def _log_sync_diagnostic(
+        self,
+        code: str,
+        message: str,
+        *,
+        remediation: str | None = None,
+        error: Exception | None = None,
+        level: str = "error",
+    ) -> None:
+        log_fn = getattr(self.logger, level, self.logger.error)
+        log_fn(f"[{code}] {message}")
+        if remediation:
+            log_fn(f"[{code}] Next step: {remediation}")
+        if error is not None:
+            self.logger.debug(f"[{code}] Raw exception: {repr(error)}")
+
+    def _load_yaml_with_diagnostics(self, path: str, *, context: str) -> dict[str, Any]:
+        content = load_text_file_with_guess_encoding(path)
+        if content is None:
+            message = f"Unable to read YAML file '{path}' for {context}."
+            self._log_sync_diagnostic(
+                "CONFIG_SYNC_READ_ERROR",
+                message,
+                remediation="Check file encoding and permissions. UTF-8 is recommended.",
+            )
+            raise IOError(message)
+        try:
+            loaded = self.yaml.load(content)
+        except Exception as e:
+            self._log_sync_diagnostic(
+                "CONFIG_SYNC_YAML_PARSE_ERROR",
+                f"YAML parsing failed for '{path}' during {context}.",
+                remediation="Validate YAML indentation and syntax in the referenced file.",
+                error=e,
+            )
+            raise
+        if not isinstance(loaded, dict):
+            message = (
+                f"Expected YAML mapping at '{path}' during {context}, got {type(loaded).__name__}."
+            )
+            self._log_sync_diagnostic(
+                "CONFIG_SYNC_INVALID_STRUCTURE",
+                message,
+                remediation="Ensure the config root node is a YAML object (key/value map).",
+            )
+            raise ValueError(message)
+        return loaded
 
     def sync_user_config(self) -> None:
         """
@@ -43,7 +98,17 @@ class ConfigSynchronizer:
             self.logger.warning(self.texts["no_config"])
             self.logger.warning(self.texts["copy_default_config"])
             # Copy default config to user path
-            shutil.copy2(self.default_path, self.user_path)
+            try:
+                shutil.copy2(self.default_path, self.user_path)
+            except Exception as e:
+                self._log_sync_diagnostic(
+                    "CONFIG_SYNC_COPY_DEFAULT_FAILED",
+                    f"Failed to copy default config '{self.default_path}' to '{self.user_path}'.",
+                    remediation="Verify write permissions and that the default template exists.",
+                    error=e,
+                    level="critical",
+                )
+                raise
             return
 
         # Create a backup of the user config file
@@ -103,7 +168,17 @@ class ConfigSynchronizer:
             )
         )
         self.logger.debug(self.texts["config_backup_path"].format(path=backup_path))
-        shutil.copy2(self.user_path, self.backup_path)
+        try:
+            shutil.copy2(self.user_path, self.backup_path)
+        except Exception as e:
+            self._log_sync_diagnostic(
+                "CONFIG_SYNC_BACKUP_FAILED",
+                f"Failed to backup '{self.user_path}' to '{self.backup_path}'.",
+                remediation="Ensure the configuration file exists and target directory is writable.",
+                error=e,
+                level="critical",
+            )
+            raise
 
     def merge_and_update_user_config(self):
         try:
@@ -115,12 +190,20 @@ class ConfigSynchronizer:
             else:
                 self.logger.info(self.texts["merged_config_none"])
         except Exception as e:
-            self.logger.error(self.texts["merge_failed"].format(error=e))
+            self._log_sync_diagnostic(
+                "CONFIG_SYNC_MERGE_FAILED",
+                self.texts["merge_failed"].format(error=e),
+                remediation="Compare conf.yaml against the default template and resolve syntax or type conflicts.",
+                error=e,
+            )
+            raise
 
     def merge_configs(self):
-        user_config = self.yaml.load(load_text_file_with_guess_encoding(self.user_path))
-        default_config = self.yaml.load(
-            load_text_file_with_guess_encoding(self.default_path)
+        user_config = self._load_yaml_with_diagnostics(
+            self.user_path, context="merging user config"
+        )
+        default_config = self._load_yaml_with_diagnostics(
+            self.default_path, context="merging default config"
         )
 
         new_keys = []
@@ -202,9 +285,11 @@ class ConfigSynchronizer:
     def delete_extra_keys(self):
         """Delete extra keys in user config that are not present in default config."""
 
-        user_config = self.yaml.load(load_text_file_with_guess_encoding(self.user_path))
-        default_config = self.yaml.load(
-            load_text_file_with_guess_encoding(self.default_path)
+        user_config = self._load_yaml_with_diagnostics(
+            self.user_path, context="deleting extra keys from user config"
+        )
+        default_config = self._load_yaml_with_diagnostics(
+            self.default_path, context="deleting extra keys from default comparison"
         )
         extra_keys = self.get_extra_keys(user_config, default_config)
 
@@ -256,11 +341,11 @@ class ConfigSynchronizer:
 
         return self.upgrade_utils.compare_dicts(
             name="keys",
-            get_a=lambda: self.yaml.load(
-                load_text_file_with_guess_encoding(self.user_path)
+            get_a=lambda: self._load_yaml_with_diagnostics(
+                self.user_path, context="comparing user config keys"
             ),
-            get_b=lambda: self.yaml.load(
-                load_text_file_with_guess_encoding(self.default_path)
+            get_b=lambda: self._load_yaml_with_diagnostics(
+                self.default_path, context="comparing default config keys"
             ),
             compare_fn=field_compare_fn,
         )
@@ -274,8 +359,9 @@ class ConfigSynchronizer:
         )
 
     def get_latest_version(self):
-        with open(self.default_path, "r", encoding="utf-8") as f:
-            default_config = self.yaml.load(f)
+        default_config = self._load_yaml_with_diagnostics(
+            self.default_path, context="reading latest template version"
+        )
         return default_config.get("system_config", {}).get("conf_version", "")
 
     def get_old_version(self) -> str:

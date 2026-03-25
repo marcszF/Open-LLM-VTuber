@@ -6,7 +6,13 @@ class ASRFactory:
     @staticmethod
     def get_asr_system(system_name: str, **kwargs) -> Type[ASRInterface]:
         if system_name == "faster_whisper":
-            from .faster_whisper_asr import VoiceRecognition as FasterWhisperASR
+            try:
+                from .faster_whisper_asr import VoiceRecognition as FasterWhisperASR
+            except Exception as e:
+                raise RuntimeError(
+                    "Failed to load faster-whisper ASR backend. "
+                    "Install dependencies and verify runtime environment."
+                ) from e
 
             return FasterWhisperASR(
                 model_path=kwargs.get("model_path"),

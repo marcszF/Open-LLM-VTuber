@@ -9,6 +9,7 @@ BACKUP_CONF = "conf.yaml.backup"
 
 ZH_DEFAULT_CONF = "config_templates/conf.ZH.default.yaml"
 EN_DEFAULT_CONF = "config_templates/conf.default.yaml"
+PTBR_DEFAULT_CONF = "config_templates/conf.PTBR.default.yaml"
 
 yaml = YAML()
 # user_config = yaml.load(load_text_file_with_guess_encoding(USER_CONF))
@@ -208,6 +209,90 @@ Continue? (y/N): """,
             "👉 Or run run_server.py to generate a default template"
         ),
     },
+    "pt-br": {
+        "welcome_message": f"Iniciando atualização automática a partir de {CURRENT_SCRIPT_VERSION}...",
+        "not_git_repo": "Erro: o diretório atual não é um repositório git. Execute este script dentro da pasta Open-LLM-VTuber.\nTambém é possível que a sua cópia do Open-LLM-VTuber não contenha a pasta .git (isso acontece quando o projeto é baixado em .zip em vez de git clone), e nesse caso a atualização por script não funciona.",
+        "backup_user_config": "Fazendo backup de {user_conf} em {backup_conf}",
+        "configs_up_to_date": "[DEBUG] A configuração do usuário já está atualizada.",
+        "no_config": "Aviso: conf.yaml não encontrado",
+        "copy_default_config": "Copiando configuração padrão do template",
+        "uncommitted": "Foram encontradas alterações não commitadas; salvando no stash...",
+        "stash_error": "Erro: não foi possível salvar as alterações no stash",
+        "changes_stashed": "Alterações enviadas para o stash",
+        "pulling": "Baixando atualizações do repositório remoto...",
+        "pull_error": "Erro: não foi possível baixar as atualizações",
+        "restoring": "Restaurando alterações do stash...",
+        "conflict_warning": "Aviso: houve conflitos ao restaurar as alterações do stash",
+        "manual_resolve": "Resolva os conflitos manualmente",
+        "stash_list": "Use 'git stash list' para ver o conteúdo salvo",
+        "stash_pop": "Use 'git stash pop' para restaurar as alterações",
+        "upgrade_complete": "Atualização concluída.",
+        "check_config": "1. Verifique se o conf.yaml precisa de ajustes",
+        "resolve_conflicts": "2. Resolva manualmente qualquer conflito de configuração",
+        "check_backup": "3. Confira o backup para garantir que nenhuma configuração importante foi perdida",
+        "git_not_found": "Erro: Git não encontrado. Instale o Git primeiro:\nWindows: https://git-scm.com/download/win\nmacOS: brew install git\nLinux: sudo apt install git",
+        "operation_preview": """
+Este script vai executar as seguintes operações:
+1. Fazer backup do arquivo conf.yaml atual
+2. Salvar todas as alterações não commitadas no stash (git stash)
+3. Baixar o código mais recente do repositório remoto (git pull)
+4. Tentar restaurar as alterações salvas anteriormente (git stash pop)
+
+Continuar? (y/N): """,
+        "merged_config_success": "Novos itens de configuração mesclados:",
+        "merged_config_none": "Nenhum novo item de configuração encontrado.",
+        "merge_failed": "Falha ao mesclar a configuração: {error}",
+        "updating_submodules": "Atualizando submódulos...",
+        "submodules_updated": "Submódulos atualizados com sucesso",
+        "submodule_error": "Erro ao atualizar submódulos",
+        "no_submodules": "Nenhum submódulo detectado; atualização ignorada",
+        "env_info": "Ambiente: {os_name} {os_version}, Python {python_version}",
+        "git_version": "Versão do Git: {git_version}",
+        "current_branch": "Branch atual: {branch}",
+        "operation_time": "Operação '{operation}' concluída em {time:.2f} segundos",
+        "checking_stash": "Verificando alterações não commitadas...",
+        "detected_changes": "Foram detectadas alterações em {count} arquivos",
+        "submodule_updating": "Atualizando submódulo: {submodule}",
+        "submodule_updated": "Submódulo atualizado: {submodule}",
+        "submodule_update_error": "❌ Falha ao atualizar o submódulo.",
+        "checking_remote": "Verificando o estado do repositório remoto...",
+        "remote_ahead": "A versão local já está atualizada",
+        "remote_behind": "Foram encontrados {count} commits novos para baixar",
+        "config_backup_path": "Caminho do backup da configuração: {path}",
+        "start_upgrade": "Iniciando processo de atualização...",
+        "version_upgrade_success": "Versão da configuração atualizada: {old} → {new}",
+        "version_upgrade_none": "Nenhuma atualização de configuração necessária. Versão atual: {version}",
+        "version_upgrade_failed": "Falha ao atualizar a versão da configuração: {error}",
+        "finish_upgrade": "Processo de atualização concluído, tempo total: {time:.2f} segundos",
+        "backup_used_version": "✅ Versão da configuração carregada do backup: {backup_version}",
+        "backup_read_error": "⚠️ Falha ao ler o arquivo de backup. Usando a versão padrão {version}. Erro: {error}",
+        "version_too_old": "🔁 Foi detectada a versão antiga {found}, abaixo da mínima suportada; usando {adjusted}",
+        "checking_ahead_status": "🔍 Verificando commits locais ainda não enviados...",
+        "local_ahead": "🚨 Você tem {count} commit(s) locais na branch 'main' que ainda NÃO foram enviados ao remoto.",
+        "push_blocked": (
+            "⛔ Você NÃO tem permissão para enviar para a branch 'main'.\n"
+            "Seus commits existem apenas localmente e NÃO serão sincronizados com o GitHub.\n"
+            "Continuar a atualização pode causar perda desses commits ou conflitos com a versão remota."
+        ),
+        "backup_suggestion": (
+            "🛟 Para manter seu trabalho seguro, escolha uma das opções abaixo:\n"
+            "🔄 1. Desfazer o último commit:\n"
+            "   • GitHub Desktop: clique em 'Undo' no canto inferior direito.\n"
+            "   • Terminal: execute: git reset --soft HEAD~1\n"
+            "📦 2. Exportar seus commits como patch:\n"
+            "   → Execute: git format-patch origin/main --stdout > backup.patch\n"
+            "🌿 3. Criar uma branch de backup:\n"
+            "   → Execute: git checkout -b meu-backup-antes-da-atualizacao\n"
+            "💡 Recomendação: depois de desfazer o commit, crie uma nova branch ou exporte um patch conforme necessário."
+        ),
+        "abort_upgrade": "🛑 Atualização interrompida para proteger seus commits locais.",
+        "no_config_fatal": (
+            "❌ Arquivo de configuração conf.yaml não encontrado.\n"
+            "Faça uma das opções abaixo:\n"
+            "👉 Copie seu arquivo de configuração antigo para o diretório atual\n"
+            "👉 Ou execute run_server.py para gerar um template padrão"
+        ),
+    },
 }
 
 # Multilingual texts for merge_configs log messages
@@ -217,6 +302,9 @@ TEXTS_MERGE = {
     },
     "en": {
         "new_config_item": "[INFO] New config item: {key}",
+    },
+    "pt-br": {
+        "new_config_item": "[INFO] Novo item de configuração: {key}",
     },
 }
 
@@ -250,6 +338,20 @@ TEXTS_COMPARE = {
         "comment_sync_success": "All comments synchronized successfully.",
         "comment_sync_error": "Failed to synchronize comments: {error}",
     },
+    "pt-br": {
+        "missing_keys": "A configuração do usuário está sem as seguintes chaves e pode estar desatualizada: {keys}",
+        "extra_keys": "A configuração do usuário contém as seguintes chaves que não existem no template padrão: {keys}",
+        "up_to_date": "A configuração do usuário está atualizada em relação ao template padrão.",
+        "compare_passed": "Comparação de {name} concluída com sucesso.",
+        "compare_failed": "A comparação de {name} falhou: as configurações diferem.",
+        "compare_diff_item": "- {item}",
+        "compare_error": "Erro ao comparar {name}: {error}",
+        "comments_up_to_date": "Os comentários já estão atualizados; sincronização ignorada.",
+        "extra_keys_deleted_count": "Foram removidas {count} chaves extras:",
+        "extra_keys_deleted_item": "  - {key}",
+        "comment_sync_success": "Todos os comentários foram sincronizados com sucesso.",
+        "comment_sync_error": "Falha ao sincronizar os comentários: {error}",
+    },
 }
 
 UPGRADE_TEXTS = {
@@ -270,5 +372,14 @@ UPGRADE_TEXTS = {
         "upgrade_error": "❌ Failed to upgrade model_dict.json: {error}",
         "no_upgrade_routine": "No upgrade routine for version {version}",
         "upgrading_path": "⬆️ Upgrading config: {from_version} → {to_version}",
+    },
+    "pt-br": {
+        "model_dict_not_found": "⚠️ model_dict.json não encontrado. Atualização ignorada.",
+        "model_dict_read_error": "❌ Falha ao ler model_dict.json: {error}",
+        "upgrade_success": "✅ model_dict.json atualizado para o formato v1.2.1 (idioma {language})",
+        "already_latest": "model_dict.json já está no formato mais recente.",
+        "upgrade_error": "❌ Falha ao atualizar model_dict.json: {error}",
+        "no_upgrade_routine": "Não existe rotina de atualização para a versão {version}",
+        "upgrading_path": "⬆️ Atualizando configuração: {from_version} → {to_version}",
     },
 }

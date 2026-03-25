@@ -18,12 +18,49 @@ class TTSEngine(TTSInterface):
     def __init__(self):
         self.engine = pyttsx3.init()
         self.temp_audio_file = "temp"
-        self.file_extension = "aiff"
+        self.file_extension = "wav" if sys.platform == "win32" else "aiff"
         self.new_audio_dir = "cache"
         self.lock = threading.Lock()
 
         if not os.path.exists(self.new_audio_dir):
             os.makedirs(self.new_audio_dir)
+
+        self._prefer_portuguese_voice()
+
+    def _prefer_portuguese_voice(self):
+        """Prefer a Brazilian Portuguese voice when one is installed locally."""
+        try:
+            voices = self.engine.getProperty("voices") or []
+            preferred_markers = (
+                "pt-br",
+                "pt_br",
+                "portuguese",
+                "brazil",
+                "portugues",
+                "brasil",
+            )
+
+            for voice in voices:
+                search_space = " ".join(
+                    str(part).lower()
+                    for part in (
+                        getattr(voice, "id", ""),
+                        getattr(voice, "name", ""),
+                        getattr(voice, "languages", ""),
+                    )
+                )
+                if any(marker in search_space for marker in preferred_markers):
+                    self.engine.setProperty("voice", voice.id)
+                    logger.info(
+                        f"Selected local Portuguese TTS voice: {getattr(voice, 'name', voice.id)}"
+                    )
+                    return
+
+            logger.warning(
+                "No local Portuguese TTS voice was found for pyttsx3. Using the system default voice."
+            )
+        except Exception as exc:
+            logger.warning(f"Failed to select a preferred pyttsx3 voice: {exc}")
 
     #! This method (pyttsx3) is not thread safe. It will blow if it's called from multiple threads at the same time.
     def generate_audio(self, text, file_name_no_ext=None):

@@ -59,6 +59,25 @@ async def process_single_conversation(
             user_input, context.asr_engine, websocket_send
         )
 
+        if isinstance(user_input, np.ndarray) and not input_text.strip():
+            logger.warning(
+                "ASR returned empty transcription. Skipping agent response for this turn."
+            )
+            await websocket_send(
+                json.dumps(
+                    {
+                        "type": "full-text",
+                        "text": "Nao consegui transcrever o audio com clareza. Tente novamente.",
+                    }
+                )
+            )
+            await finalize_conversation_turn(
+                tts_manager=tts_manager,
+                websocket_send=websocket_send,
+                client_uid=client_uid,
+            )
+            return ""
+
         # Create batch input
         batch_input = create_batch_input(
             input_text=input_text,
@@ -136,11 +155,6 @@ async def process_single_conversation(
             )
             # full_response will contain partial response before error
         # --- End processing agent response ---
-
-        # Wait for any pending TTS tasks
-        if tts_manager.task_list:
-            await asyncio.gather(*tts_manager.task_list)
-            await websocket_send(json.dumps({"type": "backend-synth-complete"}))
 
         await finalize_conversation_turn(
             tts_manager=tts_manager,

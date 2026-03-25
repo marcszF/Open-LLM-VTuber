@@ -13,6 +13,7 @@ from typing import (
 from .types import ToolCallObject
 from .mcp_client import MCPClient
 from .tool_manager import ToolManager
+from ..agent.action_policy import ActionPolicy, log_policy_decision
 
 
 class ToolExecutor:
@@ -20,9 +21,11 @@ class ToolExecutor:
         self,
         mcp_client: MCPClient,
         tool_manager: ToolManager,
+        action_policy: ActionPolicy | None = None,
     ):
         self._mcp_client = mcp_client
         self._tool_manager = tool_manager
+        self._action_policy = action_policy or ActionPolicy()
 
     def parse_tool_call(self, call: Union[Dict[str, Any], ToolCallObject]) -> tuple:
         """Parse tool call from different formats.
@@ -202,6 +205,45 @@ class ToolExecutor:
                 if formatted_result:
                     tool_results_for_llm.append(formatted_result)
                 continue  # Skip execution logic for this call
+
+            # Safety gate before any execution.
+            tool_info = self._tool_manager.get_tool(tool_name) if tool_name else None
+            related_server = tool_info.related_server if tool_info else ""
+            policy_decision = self._action_policy.evaluate_tool_call(
+                tool_name=tool_name,
+                tool_args=tool_input if isinstance(tool_input, dict) else {},
+                metadata={
+                    "caller_mode": caller_mode,
+                    "related_server": related_server,
+                },
+            )
+            log_policy_decision(policy_decision, tool_name=tool_name)
+            if not policy_decision.allowed:
+                blocked_message = f"Blocked by action policy: {policy_decision.reason}"
+                status_update = {
+                    "type": "tool_call_status",
+                    "tool_id": tool_id
+                    or f"blocked_{datetime.datetime.now(datetime.timezone.utc).isoformat()}",
+                    "tool_name": tool_name,
+                    "status": "blocked",
+                    "content": blocked_message,
+                    "timestamp": datetime.datetime.now(
+                        datetime.timezone.utc
+                    ).isoformat()
+                    + "Z",
+                    "requires_confirmation": policy_decision.requires_confirmation,
+                }
+                yield status_update
+                formatted_result = self.format_tool_result(
+                    caller_mode,
+                    tool_id
+                    or f"blocked_{datetime.datetime.now(datetime.timezone.utc).isoformat()}",
+                    blocked_message,
+                    True,
+                )
+                if formatted_result:
+                    tool_results_for_llm.append(formatted_result)
+                continue
 
             # Yield 'running' status before execution
             yield {

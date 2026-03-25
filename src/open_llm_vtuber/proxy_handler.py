@@ -220,12 +220,24 @@ class ProxyHandler:
                             if not data:  # Check if parsed data is empty
                                 continue
 
-                            # Check for conversation end signal
+                            msg_type = data.get("type")
+                            msg_text = str(data.get("text", "")).strip().lower()
+
+                            # Release queue on all terminal outcomes, not only happy path.
                             if (
-                                data.get("type") == "control"
-                                and data.get("text") == "conversation-chain-end"
-                            ):
-                                logger.info("Received conversation end signal")
+                                msg_type == "control"
+                                and msg_text
+                                in {
+                                    "conversation-chain-end",
+                                    "conversation-interrupted",
+                                    "interrupt",
+                                    "conversation-error-end",
+                                }
+                            ) or msg_type in {"interrupt-signal", "error"}:
+                                logger.info(
+                                    f"Received terminal proxy signal ({msg_type}:{msg_text}), "
+                                    "marking conversation as inactive"
+                                )
                                 self.message_queue.conversation_active = False
 
                             # Broadcast the message to all clients

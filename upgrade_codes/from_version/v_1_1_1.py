@@ -34,6 +34,15 @@ class to_v_1_2_1:
                 "v1.1.1": "v1.2.1",
                 "v1.2.0": "v1.2.1",
             },
+            "pt-br": {
+                "shizuku.png": "mao.png",
+                "Shizuku": "Mao",
+                "shizuku-local": "mao_pro",
+                "shizuku-local-001": "mao_pro_001",
+                "distil-medium.en": "large-v3-turbo",
+                "v1.1.1": "v1.2.1",
+                "v1.2.0": "v1.2.1",
+            },
         }
 
     def upgrade(self):

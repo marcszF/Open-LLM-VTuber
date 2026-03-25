@@ -5,13 +5,34 @@ from typing import Dict, Any, List, Callable
 from loguru import logger
 from datetime import timedelta
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.types import Tool
-from mcp.client.stdio import stdio_client
+try:
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.types import Tool
+    from mcp.client.stdio import stdio_client
+
+    MCP_AVAILABLE = True
+    MCP_IMPORT_ERROR = None
+except ImportError as exc:
+    ClientSession = Any
+    StdioServerParameters = Any
+    Tool = Any
+    stdio_client = None
+    MCP_AVAILABLE = False
+    MCP_IMPORT_ERROR = exc
 
 from .server_registry import ServerRegistry
 
 DEFAULT_TIMEOUT = timedelta(seconds=30)
+
+
+def is_mcp_available() -> bool:
+    """Return whether the optional MCP dependency is installed."""
+    return MCP_AVAILABLE
+
+
+def get_mcp_import_error() -> ImportError | None:
+    """Return the import error that made MCP unavailable, if any."""
+    return MCP_IMPORT_ERROR
 
 
 class MCPClient:
@@ -26,6 +47,12 @@ class MCPClient:
         client_uid: str = None,
     ) -> None:
         """Initialize the MCP Client."""
+        if not MCP_AVAILABLE:
+            raise RuntimeError(
+                "The optional 'mcp' package is not installed. "
+                "Install the project dependencies or disable use_mcpp in your config."
+            ) from MCP_IMPORT_ERROR
+
         self.exit_stack: AsyncExitStack = AsyncExitStack()
         self.active_sessions: Dict[str, ClientSession] = {}
         self._list_tools_cache: Dict[str, List[Tool]] = {}  # Cache for list_tools

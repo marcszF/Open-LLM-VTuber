@@ -6,6 +6,21 @@ import platform
 import subprocess
 
 
+def normalize_language(lang: str | None) -> str:
+    """Normalize language tags to the small set supported by the project."""
+    if not lang:
+        return "en"
+
+    normalized = lang.lower().replace("_", "-")
+    if normalized.startswith("zh"):
+        return "zh"
+    if normalized.startswith("pt"):
+        return "pt-br"
+    if normalized.startswith("en"):
+        return "en"
+    return "en"
+
+
 def get_system_language():
     """Get system language using a combination of methods."""
 
@@ -18,9 +33,7 @@ def get_system_language():
             ui_lang = windll.GetUserDefaultUILanguage()
             lang_code = locale.windows_locale.get(ui_lang)
             if lang_code:
-                lang = lang_code.split("_")[0]
-                if lang.startswith("zh"):
-                    return "zh"
+                return normalize_language(lang_code)
         except Exception:
             pass
 
@@ -32,9 +45,7 @@ def get_system_language():
                 capture_output=True,
                 text=True,
             )
-            lang = result.stdout.strip().split("_")[0]
-            if lang.startswith("zh"):
-                return "zh"
+            return normalize_language(result.stdout.strip())
         except Exception:
             pass
 
@@ -42,20 +53,20 @@ def get_system_language():
         # Check the LANG environment variable
         lang = os.environ.get("LANG")
         if lang:
-            lang = lang.split("_")[0]
-            if lang.startswith("zh"):
-                return "zh"
+            return normalize_language(lang)
 
     # Fallback to using locale.getpreferredencoding()
     encoding = locale.getpreferredencoding()
     if encoding.lower() in ("cp936", "gbk", "big5"):
         return "zh"
 
-    return "en"
+    return normalize_language(locale.getlocale()[0])
 
 
 def select_language():
     """Select language based on command-line argument or system language"""
-    if len(sys.argv) > 1 and sys.argv[1].lower() in ["zh", "en"]:
-        return sys.argv[1].lower()
+    if len(sys.argv) > 1:
+        raw_arg = sys.argv[1].lower().replace("_", "-")
+        if raw_arg in {"zh", "en", "pt", "pt-br"}:
+            return normalize_language(raw_arg)
     return get_system_language()

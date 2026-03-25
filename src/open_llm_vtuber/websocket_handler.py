@@ -69,6 +69,7 @@ class WebSocketHandler:
         self.current_conversation_tasks: Dict[str, Optional[asyncio.Task]] = {}
         self.default_context_cache = default_context_cache
         self.received_data_buffers: Dict[str, np.ndarray] = {}
+        self.received_audio_chunks: Dict[str, List[np.ndarray]] = {}
 
         # Message handlers mapping
         self._message_handlers = self._init_message_handlers()
@@ -141,7 +142,8 @@ class WebSocketHandler:
         """Store client data and initialize group status"""
         self.client_connections[client_uid] = websocket
         self.client_contexts[client_uid] = session_service_context
-        self.received_data_buffers[client_uid] = np.array([])
+        self.received_data_buffers[client_uid] = np.array([], dtype=np.float32)
+        self.received_audio_chunks[client_uid] = []
 
         self.chat_group_manager.client_group_map[client_uid] = ""
         await self.send_group_update(websocket, client_uid)
@@ -297,20 +299,21 @@ class WebSocketHandler:
             send_group_update=self.send_group_update,
         )
 
+        # Close context resources before removing references
+        context = self.client_contexts.get(client_uid)
+        if context:
+            await context.close()
+
         # Clean up other client data
         self.client_connections.pop(client_uid, None)
         self.client_contexts.pop(client_uid, None)
         self.received_data_buffers.pop(client_uid, None)
+        self.received_audio_chunks.pop(client_uid, None)
         if client_uid in self.current_conversation_tasks:
             task = self.current_conversation_tasks[client_uid]
             if task and not task.done():
                 task.cancel()
             self.current_conversation_tasks.pop(client_uid, None)
-
-        # Call context close to clean up resources (e.g., MCPClient)
-        context = self.client_contexts.get(client_uid)
-        if context:
-            await context.close()
 
         logger.info(f"Client {client_uid} disconnected")
         message_handler.cleanup_client(client_uid)
@@ -320,6 +323,7 @@ class WebSocketHandler:
         self.client_connections.pop(client_uid, None)
         self.client_contexts.pop(client_uid, None)
         self.received_data_buffers.pop(client_uid, None)
+        self.received_audio_chunks.pop(client_uid, None)
         self.chat_group_manager.client_group_map.pop(client_uid, None)
 
         if client_uid in self.current_conversation_tasks:
@@ -481,9 +485,8 @@ class WebSocketHandler:
         """Handle incoming audio data"""
         audio_data = data.get("audio", [])
         if audio_data:
-            self.received_data_buffers[client_uid] = np.append(
-                self.received_data_buffers[client_uid],
-                np.array(audio_data, dtype=np.float32),
+            self.received_audio_chunks.setdefault(client_uid, []).append(
+                np.array(audio_data, dtype=np.float32)
             )
 
     async def _handle_raw_audio_data(
@@ -502,9 +505,12 @@ class WebSocketHandler:
                     pass
                 elif len(audio_bytes) > 1024:
                     # Detected audio activity (voice)
-                    self.received_data_buffers[client_uid] = np.append(
-                        self.received_data_buffers[client_uid],
-                        np.frombuffer(audio_bytes, dtype=np.int16).astype(np.float32),
+                    normalized_audio = (
+                        np.frombuffer(audio_bytes, dtype=np.int16).astype(np.float32)
+                        / 32768.0
+                    )
+                    self.received_audio_chunks.setdefault(client_uid, []).append(
+                        normalized_audio
                     )
                     await websocket.send_text(
                         json.dumps({"type": "control", "text": "mic-audio-end"})
@@ -514,6 +520,16 @@ class WebSocketHandler:
         self, websocket: WebSocket, client_uid: str, data: WSMessage
     ) -> None:
         """Handle triggers that start a conversation"""
+        if data.get("type") == "mic-audio-end":
+            chunks = self.received_audio_chunks.get(client_uid, [])
+            if chunks:
+                self.received_data_buffers[client_uid] = np.concatenate(chunks).astype(
+                    np.float32
+                )
+            else:
+                self.received_data_buffers[client_uid] = np.array([], dtype=np.float32)
+            self.received_audio_chunks[client_uid] = []
+
         await handle_conversation_trigger(
             msg_type=data.get("type", ""),
             data=data,

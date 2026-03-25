@@ -44,8 +44,8 @@ class FasterWhisperConfig(I18nMixin):
             en="Root directory for downloading models", zh="模型下载根目录"
         ),
         "language": Description(
-            en="Language code (e.g., en, zh) or empty string for auto-detect",
-            zh="语言代码（如 en, zh）或留空以自动检测",
+            en="Language code (e.g., pt, en, zh) or empty string for auto-detect",
+            zh="语言代码（如 pt、en、zh）或留空以自动检测",
         ),
         "device": Description(
             en="Device to use for inference (cpu, cuda, or auto)",
@@ -357,19 +357,19 @@ class ASRConfig(I18nMixin):
         asr_model = values.asr_model
 
         # Only validate the selected ASR model
-        if asr_model == "AzureASR" and values.azure_asr is not None:
+        if asr_model == "azure_asr" and values.azure_asr is not None:
             values.azure_asr.model_validate(values.azure_asr.model_dump())
-        elif asr_model == "Faster-Whisper" and values.faster_whisper is not None:
+        elif asr_model == "faster_whisper" and values.faster_whisper is not None:
             values.faster_whisper.model_validate(values.faster_whisper.model_dump())
-        elif asr_model == "WhisperCPP" and values.whisper_cpp is not None:
+        elif asr_model == "whisper_cpp" and values.whisper_cpp is not None:
             values.whisper_cpp.model_validate(values.whisper_cpp.model_dump())
-        elif asr_model == "Whisper" and values.whisper is not None:
+        elif asr_model == "whisper" and values.whisper is not None:
             values.whisper.model_validate(values.whisper.model_dump())
-        elif asr_model == "FunASR" and values.fun_asr is not None:
+        elif asr_model == "fun_asr" and values.fun_asr is not None:
             values.fun_asr.model_validate(values.fun_asr.model_dump())
-        elif asr_model == "GroqWhisperASR" and values.groq_whisper_asr is not None:
+        elif asr_model == "groq_whisper_asr" and values.groq_whisper_asr is not None:
             values.groq_whisper_asr.model_validate(values.groq_whisper_asr.model_dump())
-        elif asr_model == "SherpaOnnxASR" and values.sherpa_onnx_asr is not None:
+        elif asr_model == "sherpa_onnx_asr" and values.sherpa_onnx_asr is not None:
             values.sherpa_onnx_asr.model_validate(values.sherpa_onnx_asr.model_dump())
 
         return values

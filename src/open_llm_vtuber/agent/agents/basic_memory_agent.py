@@ -28,6 +28,7 @@ from ...mcpp.tool_manager import ToolManager
 from ...mcpp.json_detector import StreamJSONDetector
 from ...mcpp.types import ToolCallObject
 from ...mcpp.tool_executor import ToolExecutor
+from ..action_policy import ActionPolicy, log_policy_decision
 
 
 class BasicMemoryAgent(AgentInterface):
@@ -49,6 +50,7 @@ class BasicMemoryAgent(AgentInterface):
         tool_manager: Optional[ToolManager] = None,
         tool_executor: Optional[ToolExecutor] = None,
         mcp_prompt_string: str = "",
+        action_policy: Optional[ActionPolicy] = None,
     ):
         """Initialize agent with LLM and configuration."""
         super().__init__()
@@ -66,6 +68,7 @@ class BasicMemoryAgent(AgentInterface):
         self._tool_manager = tool_manager
         self._tool_executor = tool_executor
         self._mcp_prompt_string = mcp_prompt_string
+        self._action_policy = action_policy or ActionPolicy(enabled=False)
         self._json_detector = StreamJSONDetector()
 
         self._formatted_tools_openai = []
@@ -110,6 +113,144 @@ class BasicMemoryAgent(AgentInterface):
             )
 
         logger.info("BasicMemoryAgent initialized.")
+
+    def _extract_structured_actions(
+        self, payload: Any
+    ) -> List[Dict[str, Any]]:
+        items: List[Dict[str, Any]] = []
+        candidate_items = payload if isinstance(payload, list) else [payload]
+        for item in candidate_items:
+            if isinstance(item, dict) and "action" in item:
+                items.append(item)
+        return items
+
+    def _convert_structured_actions_to_tool_calls(
+        self,
+        actions: List[Dict[str, Any]],
+    ) -> tuple[List[Dict[str, Any]], List[str]]:
+        tool_calls: List[Dict[str, Any]] = []
+        messages: List[str] = []
+
+        for idx, action in enumerate(actions):
+            metadata = {
+                "source": "structured_action_json",
+                "related_server": action.get("mcp_server", ""),
+                "confirmed": bool(action.get("confirmed")),
+            }
+            policy_decision = self._action_policy.evaluate_structured_action(
+                action, metadata=metadata
+            )
+            tool_name = action.get("tool_name") or action.get("tool")
+            log_policy_decision(
+                policy_decision, tool_name=str(tool_name) if tool_name else None
+            )
+            if not policy_decision.allowed:
+                messages.append(
+                    f"[Action blocked by policy] {policy_decision.reason}"
+                )
+                continue
+
+            action_name = str(action.get("action", "")).strip().lower()
+            if action_name == "respond":
+                response_message = str(action.get("message", "")).strip()
+                if response_message:
+                    messages.append(response_message)
+                continue
+
+            if not tool_name:
+                messages.append(
+                    "[Action ignored] Structured action requires `tool_name` or `tool` for execution."
+                )
+                continue
+
+            tool_args = action.get("arguments", action.get("args", {}))
+            if not isinstance(tool_args, dict):
+                tool_args = {"value": tool_args}
+
+            tool_calls.append(
+                {
+                    "id": str(action.get("id") or f"action_tool_{idx}"),
+                    "name": str(tool_name),
+                    "args": tool_args,
+                    "server": action.get("mcp_server"),
+                }
+            )
+        return tool_calls, messages
+
+    def _partition_tool_calls_by_policy(
+        self,
+        tool_calls: Union[List[Dict[str, Any]], List[ToolCallObject]],
+        caller_mode: Literal["Claude", "OpenAI", "Prompt"],
+    ) -> tuple[
+        Union[List[Dict[str, Any]], List[ToolCallObject]],
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+    ]:
+        if not self._tool_executor:
+            return tool_calls, [], []
+
+        approved_calls = []
+        blocked_results: List[Dict[str, Any]] = []
+        blocked_updates: List[Dict[str, Any]] = []
+
+        for idx, call in enumerate(tool_calls):
+            (
+                tool_name,
+                tool_id,
+                tool_input,
+                _is_error,
+                _result_content,
+                parse_error,
+            ) = self._tool_executor.parse_tool_call(call)
+
+            if parse_error:
+                approved_calls.append(call)
+                continue
+
+            related_server = ""
+            if self._tool_manager and tool_name:
+                tool_info = self._tool_manager.get_tool(tool_name)
+                related_server = tool_info.related_server if tool_info else ""
+
+            policy_decision = self._action_policy.evaluate_tool_call(
+                tool_name=tool_name,
+                tool_args=tool_input if isinstance(tool_input, dict) else {},
+                metadata={
+                    "caller_mode": caller_mode,
+                    "related_server": related_server,
+                },
+            )
+            log_policy_decision(policy_decision, tool_name=tool_name)
+            if policy_decision.allowed:
+                approved_calls.append(call)
+                continue
+
+            blocked_message = f"Blocked by action policy: {policy_decision.reason}"
+            safe_tool_id = (
+                tool_id
+                if tool_id
+                else f"policy_blocked_{idx}"
+            )
+            blocked_updates.append(
+                {
+                    "type": "tool_call_status",
+                    "tool_id": safe_tool_id,
+                    "tool_name": tool_name or "unknown",
+                    "status": "blocked",
+                    "content": blocked_message,
+                    "requires_confirmation": policy_decision.requires_confirmation,
+                }
+            )
+            formatted_result = self._tool_executor.format_tool_result(
+                caller_mode=caller_mode,
+                tool_id=safe_tool_id,
+                result_content=blocked_message,
+                is_error=True,
+            )
+            if formatted_result:
+                blocked_results.append(formatted_result)
+
+        return approved_calls, blocked_results, blocked_updates
 
     def _set_llm(self, llm: StatelessLLMInterface):
         """Set the LLM for chat completion."""
@@ -373,22 +514,35 @@ class BasicMemoryAgent(AgentInterface):
                     yield "[Error: ToolExecutor not configured]"
                     return
 
+                (
+                    approved_tool_calls,
+                    blocked_tool_results,
+                    blocked_updates,
+                ) = self._partition_tool_calls_by_policy(
+                    pending_tool_calls, "Claude"
+                )
+                for blocked_update in blocked_updates:
+                    yield blocked_update
+                if blocked_tool_results:
+                    tool_results_for_llm.extend(blocked_tool_results)
+
                 tool_executor_iterator = self._tool_executor.execute_tools(
-                    tool_calls=pending_tool_calls,
+                    tool_calls=approved_tool_calls,
                     caller_mode="Claude",
                 )
-                try:
-                    while True:
-                        update = await anext(tool_executor_iterator)
-                        if update.get("type") == "final_tool_results":
-                            tool_results_for_llm = update.get("results", [])
-                            break
-                        else:
-                            yield update
-                except StopAsyncIteration:
-                    logger.warning(
-                        "Tool executor finished without final results marker."
-                    )
+                if approved_tool_calls:
+                    try:
+                        while True:
+                            update = await anext(tool_executor_iterator)
+                            if update.get("type") == "final_tool_results":
+                                tool_results_for_llm.extend(update.get("results", []))
+                                break
+                            else:
+                                yield update
+                    except StopAsyncIteration:
+                        logger.warning(
+                            "Tool executor finished without final results marker."
+                        )
 
                 if tool_results_for_llm:
                     messages.append({"role": "user", "content": tool_results_for_llm})
@@ -499,9 +653,21 @@ class BasicMemoryAgent(AgentInterface):
                 logger.info("Processing tools detected via prompt mode JSON.")
                 self._add_message(current_turn_text, "assistant")
 
-                parsed_tools = self._tool_executor.process_tool_from_prompt_json(
-                    detected_prompt_json
-                )
+                structured_actions = self._extract_structured_actions(detected_prompt_json)
+                if structured_actions:
+                    parsed_tools, structured_messages = (
+                        self._convert_structured_actions_to_tool_calls(
+                            structured_actions
+                        )
+                    )
+                    for message in structured_messages:
+                        if message:
+                            yield message
+                            self._add_message(message, "assistant")
+                else:
+                    parsed_tools = self._tool_executor.process_tool_from_prompt_json(
+                        detected_prompt_json
+                    )
                 if parsed_tools:
                     tool_results_for_llm = []
                     if not self._tool_executor:
@@ -511,22 +677,35 @@ class BasicMemoryAgent(AgentInterface):
                         yield "[Error: ToolExecutor/MCPClient not configured for prompt mode]"
                         continue
 
+                    (
+                        approved_tool_calls,
+                        blocked_tool_results,
+                        blocked_updates,
+                    ) = self._partition_tool_calls_by_policy(parsed_tools, "Prompt")
+                    for blocked_update in blocked_updates:
+                        yield blocked_update
+                    if blocked_tool_results:
+                        tool_results_for_llm.extend(blocked_tool_results)
+
                     tool_executor_iterator = self._tool_executor.execute_tools(
-                        tool_calls=parsed_tools,
+                        tool_calls=approved_tool_calls,
                         caller_mode="Prompt",
                     )
-                    try:
-                        while True:
-                            update = await anext(tool_executor_iterator)
-                            if update.get("type") == "final_tool_results":
-                                tool_results_for_llm = update.get("results", [])
-                                break
-                            else:
-                                yield update
-                    except StopAsyncIteration:
-                        logger.warning(
-                            "Prompt mode tool executor finished without final results marker."
-                        )
+                    if approved_tool_calls:
+                        try:
+                            while True:
+                                update = await anext(tool_executor_iterator)
+                                if update.get("type") == "final_tool_results":
+                                    tool_results_for_llm.extend(
+                                        update.get("results", [])
+                                    )
+                                    break
+                                else:
+                                    yield update
+                        except StopAsyncIteration:
+                            logger.warning(
+                                "Prompt mode tool executor finished without final results marker."
+                            )
 
                     if tool_results_for_llm:
                         result_strings = [
@@ -552,22 +731,35 @@ class BasicMemoryAgent(AgentInterface):
                     yield "[Error: ToolExecutor/MCPClient not configured for OpenAI mode]"
                     continue
 
+                (
+                    approved_tool_calls,
+                    blocked_tool_results,
+                    blocked_updates,
+                ) = self._partition_tool_calls_by_policy(
+                    pending_tool_calls, "OpenAI"
+                )
+                for blocked_update in blocked_updates:
+                    yield blocked_update
+                if blocked_tool_results:
+                    tool_results_for_llm.extend(blocked_tool_results)
+
                 tool_executor_iterator = self._tool_executor.execute_tools(
-                    tool_calls=pending_tool_calls,
+                    tool_calls=approved_tool_calls,
                     caller_mode="OpenAI",
                 )
-                try:
-                    while True:
-                        update = await anext(tool_executor_iterator)
-                        if update.get("type") == "final_tool_results":
-                            tool_results_for_llm = update.get("results", [])
-                            break
-                        else:
-                            yield update
-                except StopAsyncIteration:
-                    logger.warning(
-                        "OpenAI tool executor finished without final results marker."
-                    )
+                if approved_tool_calls:
+                    try:
+                        while True:
+                            update = await anext(tool_executor_iterator)
+                            if update.get("type") == "final_tool_results":
+                                tool_results_for_llm.extend(update.get("results", []))
+                                break
+                            else:
+                                yield update
+                    except StopAsyncIteration:
+                        logger.warning(
+                            "OpenAI tool executor finished without final results marker."
+                        )
 
                 if tool_results_for_llm:
                     messages.extend(tool_results_for_llm)

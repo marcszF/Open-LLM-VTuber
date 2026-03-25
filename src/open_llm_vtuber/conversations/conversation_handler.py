@@ -16,6 +16,21 @@ from .types import GroupConversationState
 from prompts import prompt_loader
 
 
+async def _cancel_task_if_running(
+    task: Optional[asyncio.Task], task_name: str
+) -> None:
+    if not task or task.done():
+        return
+
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        logger.info(f"Cancelled existing task: {task_name}")
+    except Exception as e:
+        logger.warning(f"Existing task {task_name} ended with error during cancel: {e}")
+
+
 async def handle_conversation_trigger(
     msg_type: str,
     data: dict,
@@ -96,6 +111,13 @@ async def handle_conversation_trigger(
             )
     else:
         # Use client_uid as task key for individual conversations
+        existing_task = current_conversation_tasks.get(client_uid)
+        if existing_task and not existing_task.done():
+            logger.warning(
+                f"Replacing active conversation task for client {client_uid} to avoid overlap."
+            )
+            await _cancel_task_if_running(existing_task, f"individual:{client_uid}")
+
         current_conversation_tasks[client_uid] = asyncio.create_task(
             process_single_conversation(
                 context=context,

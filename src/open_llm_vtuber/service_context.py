@@ -1,5 +1,6 @@
 import os
 import json
+from datetime import datetime, timezone
 from typing import Callable
 from loguru import logger
 from fastapi import WebSocket
@@ -10,11 +11,12 @@ from .asr.asr_interface import ASRInterface
 from .tts.tts_interface import TTSInterface
 from .vad.vad_interface import VADInterface
 from .agent.agents.agent_interface import AgentInterface
+from .agent.action_policy import ActionPolicy
 from .translate.translate_interface import TranslateInterface
 
 from .mcpp.server_registry import ServerRegistry
 from .mcpp.tool_manager import ToolManager
-from .mcpp.mcp_client import MCPClient
+from .mcpp.mcp_client import MCPClient, get_mcp_import_error, is_mcp_available
 from .mcpp.tool_executor import ToolExecutor
 from .mcpp.tool_adapter import ToolAdapter
 
@@ -60,6 +62,7 @@ class ServiceContext:
         self.tool_manager: ToolManager | None = None
         self.mcp_client: MCPClient | None = None
         self.tool_executor: ToolExecutor | None = None
+        self.action_policy: ActionPolicy = ActionPolicy(enabled=False)
 
         # the system prompt is a combination of the persona prompt and live2d expression prompt
         self.system_prompt: str = None
@@ -71,6 +74,10 @@ class ServiceContext:
 
         self.send_text: Callable = None
         self.client_uid: str = None
+        self.runtime_status: str = "not_initialized"
+        self.runtime_degraded_reasons: list[str] = []
+        self.component_health: dict[str, dict] = {}
+        self.last_health_update: str | None = None
 
     def __str__(self):
         return (
@@ -87,7 +94,77 @@ class ServiceContext:
             f"  VAD Engine: {type(self.vad_engine).__name__ if self.vad_engine else 'Not Loaded'}\n"
             f"    Agent Config: {json.dumps(self.character_config.vad_config.model_dump(), indent=6) if self.character_config.vad_config else 'None'}\n"
             f"  System Prompt: {self.system_prompt or 'Not Set'}\n"
-            f"  MCP Enabled: {'Yes' if self.mcp_client else 'No'}"
+            f"  MCP Enabled: {'Yes' if self.mcp_client else 'No'}\n"
+            f"  Runtime Status: {self.runtime_status}\n"
+            f"  Degraded Reasons: {self.runtime_degraded_reasons or 'None'}"
+        )
+
+    def _reset_runtime_health(self) -> None:
+        self.runtime_status = "initializing"
+        self.runtime_degraded_reasons = []
+        self.component_health = {}
+        self.last_health_update = datetime.now(timezone.utc).isoformat()
+
+    def _set_component_health(
+        self,
+        component: str,
+        status: str,
+        reason: str | None = None,
+        *,
+        critical: bool = False,
+        details: dict | None = None,
+    ) -> None:
+        normalized_status = (
+            status if status in {"ready", "degraded", "failed", "disabled"} else "degraded"
+        )
+        self.component_health[component] = {
+            "status": normalized_status,
+            "critical": critical,
+            "reason": reason or "",
+            "details": details or {},
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+        if reason and normalized_status in {"degraded", "failed"}:
+            label = f"{component}: {reason}"
+            if label not in self.runtime_degraded_reasons:
+                self.runtime_degraded_reasons.append(label)
+
+    def _finalize_runtime_health(self) -> None:
+        has_failed_critical = any(
+            item.get("critical") and item.get("status") == "failed"
+            for item in self.component_health.values()
+        )
+        has_degraded = any(
+            item.get("status") in {"degraded", "failed"}
+            for item in self.component_health.values()
+        )
+
+        if has_failed_critical:
+            self.runtime_status = "failed"
+        elif has_degraded:
+            self.runtime_status = "degraded"
+        else:
+            self.runtime_status = "ready"
+
+        self.last_health_update = datetime.now(timezone.utc).isoformat()
+
+    def get_runtime_health(self) -> dict:
+        return {
+            "runtime_status": self.runtime_status,
+            "degraded_reasons": self.runtime_degraded_reasons,
+            "component_count": len(self.component_health),
+            "components": self.component_health,
+            "last_health_update": self.last_health_update,
+        }
+
+    def _build_action_policy(self, basic_memory_settings) -> ActionPolicy:
+        if not basic_memory_settings:
+            return ActionPolicy(enabled=False)
+        enabled_servers = basic_memory_settings.mcp_enabled_servers or []
+        return ActionPolicy.from_runtime_defaults(
+            enabled_servers=enabled_servers,
+            enabled=bool(basic_memory_settings.use_mcpp),
         )
 
     # ==== Initializers
@@ -105,6 +182,24 @@ class ServiceContext:
         self.tool_executor = None
         self.json_detector = None
         self.mcp_prompt = ""
+
+        if use_mcpp and not is_mcp_available():
+            logger.warning(
+                "MCP support was requested, but the optional 'mcp' package is not installed. "
+                "Starting without MCP tools. Install project dependencies or set use_mcpp to False."
+            )
+            import_error = get_mcp_import_error()
+            if import_error:
+                logger.debug(f"MCP import error: {import_error}")
+            self.mcp_prompt = "[MCP unavailable: missing optional dependency 'mcp']"
+            self._set_component_health(
+                "mcp",
+                "degraded",
+                "Optional dependency `mcp` is missing.",
+                critical=False,
+                details={"import_error": str(import_error) if import_error else ""},
+            )
+            return
 
         if use_mcpp and enabled_servers:
             # 1. Initialize ServerRegistry
@@ -168,13 +263,24 @@ class ServiceContext:
 
             # 5. Initialize ToolExecutor
             if self.mcp_client and self.tool_manager:
-                self.tool_executor = ToolExecutor(self.mcp_client, self.tool_manager)
+                self.tool_executor = ToolExecutor(
+                    self.mcp_client,
+                    self.tool_manager,
+                    action_policy=self.action_policy,
+                )
                 logger.info("ToolExecutor initialized for this session.")
+                self._set_component_health("mcp", "ready", critical=False)
             else:
                 logger.warning(
                     "MCPClient or ToolManager not available. ToolExecutor not created."
                 )
                 self.tool_executor = None  # Ensure it's None
+                self._set_component_health(
+                    "mcp",
+                    "degraded",
+                    "MCP requested but ToolExecutor dependencies were incomplete.",
+                    critical=False,
+                )
 
             logger.info("StreamJSONDetector initialized for this session.")
 
@@ -182,9 +288,21 @@ class ServiceContext:
             logger.warning(
                 "use_mcpp is True, but mcp_enabled_servers list is empty. MCP components not initialized."
             )
+            self._set_component_health(
+                "mcp",
+                "degraded",
+                "MCP enabled without configured servers.",
+                critical=False,
+            )
         else:
             logger.debug(
                 "MCP components not initialized (use_mcpp is False or no enabled servers)."
+            )
+            self._set_component_health(
+                "mcp",
+                "disabled",
+                "MCP disabled by configuration.",
+                critical=False,
             )
 
     async def close(self):
@@ -223,6 +341,8 @@ class ServiceContext:
         if not system_config:
             raise ValueError("system_config cannot be None")
 
+        self._reset_runtime_health()
+
         self.config = config
         self.system_config = system_config
         self.character_config = character_config
@@ -237,12 +357,69 @@ class ServiceContext:
         self.tool_adapter = tool_adapter
         self.send_text = send_text
         self.client_uid = client_uid
+        basic_memory_settings = None
+        if (
+            self.character_config
+            and self.character_config.agent_config
+            and self.character_config.agent_config.agent_settings
+        ):
+            basic_memory_settings = (
+                self.character_config.agent_config.agent_settings.basic_memory_agent
+            )
+        use_mcpp = bool(getattr(basic_memory_settings, "use_mcpp", False))
+        enabled_servers = list(
+            getattr(basic_memory_settings, "mcp_enabled_servers", []) or []
+        )
+
+        self.action_policy = self._build_action_policy(basic_memory_settings)
+        self._set_component_health("config", "ready", critical=True)
+        self._set_component_health(
+            "action_policy",
+            "ready" if self.action_policy.enabled else "disabled",
+            critical=False,
+            details=self.action_policy.snapshot(),
+        )
 
         # Initialize session-specific MCP components
-        await self._init_mcp_components(
-            self.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp,
-            self.character_config.agent_config.agent_settings.basic_memory_agent.mcp_enabled_servers,
+        try:
+            await self._init_mcp_components(
+                use_mcpp,
+                enabled_servers,
+            )
+        except Exception as e:
+            self._set_component_health(
+                "mcp",
+                "degraded",
+                f"Failed to initialize MCP components from cache load: {e}",
+                critical=False,
+            )
+            logger.warning(f"MCP cache initialization degraded: {e}")
+
+        self._set_component_health(
+            "live2d",
+            "ready" if self.live2d_model else "degraded",
+            "" if self.live2d_model else "Live2D model cache is missing.",
+            critical=False,
         )
+        self._set_component_health(
+            "asr",
+            "ready" if self.asr_engine else "degraded",
+            "" if self.asr_engine else "ASR engine cache is missing.",
+            critical=False,
+        )
+        self._set_component_health(
+            "tts",
+            "ready" if self.tts_engine else "degraded",
+            "" if self.tts_engine else "TTS engine cache is missing.",
+            critical=False,
+        )
+        self._set_component_health(
+            "agent",
+            "ready" if self.agent_engine else "failed",
+            "" if self.agent_engine else "Agent engine cache is missing.",
+            critical=True,
+        )
+        self._finalize_runtime_health()
 
         logger.debug(f"Loaded service context with cache: {character_config}")
 
@@ -254,62 +431,158 @@ class ServiceContext:
         Parameters:
         - config (Dict): The configuration dictionary.
         """
-        if not self.config:
-            self.config = config
+        self._reset_runtime_health()
 
-        if not self.system_config:
-            self.system_config = config.system_config
-
-        if not self.character_config:
-            self.character_config = config.character_config
-
-        # update all sub-configs
-
-        # init live2d from character config
-        self.init_live2d(config.character_config.live2d_model_name)
-
-        # init asr from character config
-        self.init_asr(config.character_config.asr_config)
-
-        # init tts from character config
-        self.init_tts(config.character_config.tts_config)
-
-        # init vad from character config
-        self.init_vad(config.character_config.vad_config)
-
-        # Initialize shared ToolAdapter if it doesn't exist yet
-        if (
-            not self.tool_adapter
-            and config.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp
-        ):
-            if not self.mcp_server_registery:
-                logger.info(
-                    "Initializing shared ServerRegistry within load_from_config."
-                )
-                self.mcp_server_registery = ServerRegistry()
-            logger.info("Initializing shared ToolAdapter within load_from_config.")
-            self.tool_adapter = ToolAdapter(server_registery=self.mcp_server_registery)
-
-        # Initialize MCP Components before initializing Agent
-        await self._init_mcp_components(
-            config.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp,
-            config.character_config.agent_config.agent_settings.basic_memory_agent.mcp_enabled_servers,
-        )
-
-        # init agent from character config
-        await self.init_agent(
-            config.character_config.agent_config,
-            config.character_config.persona_prompt,
-        )
-
-        self.init_translate(
-            config.character_config.tts_preprocessor_config.translator_config
-        )
-
-        # store typed config references
+        # store typed config references early for initializer helpers
         self.config = config
         self.system_config = config.system_config or self.system_config
         self.character_config = config.character_config
+        self._set_component_health("config", "ready", critical=True)
+
+        basic_memory_settings = None
+        if config.character_config.agent_config and config.character_config.agent_config.agent_settings:
+            basic_memory_settings = (
+                config.character_config.agent_config.agent_settings.basic_memory_agent
+            )
+        use_mcpp = bool(getattr(basic_memory_settings, "use_mcpp", False))
+        enabled_servers = list(
+            getattr(basic_memory_settings, "mcp_enabled_servers", []) or []
+        )
+        self.action_policy = self._build_action_policy(basic_memory_settings)
+        self._set_component_health(
+            "action_policy",
+            "ready" if self.action_policy.enabled else "disabled",
+            critical=False,
+            details=self.action_policy.snapshot(),
+        )
+
+        try:
+            # init live2d from character config
+            try:
+                self.init_live2d(config.character_config.live2d_model_name)
+                self._set_component_health("live2d", "ready", critical=False)
+            except Exception as e:
+                self._set_component_health(
+                    "live2d",
+                    "degraded",
+                    f"Live2D initialization failed: {e}",
+                    critical=False,
+                )
+
+            # init asr from character config
+            try:
+                self.init_asr(config.character_config.asr_config)
+                self._set_component_health("asr", "ready", critical=False)
+            except Exception as e:
+                self.asr_engine = None
+                self._set_component_health(
+                    "asr",
+                    "degraded",
+                    f"ASR initialization failed: {e}",
+                    critical=False,
+                )
+
+            # init tts from character config
+            try:
+                self.init_tts(config.character_config.tts_config)
+                self._set_component_health("tts", "ready", critical=False)
+            except Exception as e:
+                self.tts_engine = None
+                self._set_component_health(
+                    "tts",
+                    "degraded",
+                    f"TTS initialization failed: {e}",
+                    critical=False,
+                )
+
+            # init vad from character config
+            try:
+                self.init_vad(config.character_config.vad_config)
+                if self.vad_engine is None:
+                    self._set_component_health(
+                        "vad",
+                        "disabled",
+                        "VAD is disabled in configuration.",
+                        critical=False,
+                    )
+                else:
+                    self._set_component_health("vad", "ready", critical=False)
+            except Exception as e:
+                self.vad_engine = None
+                self._set_component_health(
+                    "vad",
+                    "degraded",
+                    f"VAD initialization failed: {e}",
+                    critical=False,
+                )
+
+            # Initialize shared ToolAdapter if it doesn't exist yet
+            if not self.tool_adapter and use_mcpp:
+                if not self.mcp_server_registery:
+                    logger.info(
+                        "Initializing shared ServerRegistry within load_from_config."
+                    )
+                    self.mcp_server_registery = ServerRegistry()
+                logger.info("Initializing shared ToolAdapter within load_from_config.")
+                self.tool_adapter = ToolAdapter(
+                    server_registery=self.mcp_server_registery
+                )
+
+            # Initialize MCP Components before initializing Agent
+            try:
+                await self._init_mcp_components(
+                    use_mcpp,
+                    enabled_servers,
+                )
+            except Exception as e:
+                self._set_component_health(
+                    "mcp",
+                    "degraded",
+                    f"MCP initialization failed: {e}",
+                    critical=False,
+                )
+
+            # init agent from character config (critical for runtime)
+            try:
+                await self.init_agent(
+                    config.character_config.agent_config,
+                    config.character_config.persona_prompt,
+                )
+                self._set_component_health("agent", "ready", critical=True)
+            except Exception as e:
+                self._set_component_health(
+                    "agent",
+                    "failed",
+                    f"Agent initialization failed: {e}",
+                    critical=True,
+                )
+                raise
+
+            # translator is optional
+            try:
+                translator_config = (
+                    config.character_config.tts_preprocessor_config.translator_config
+                )
+                self.init_translate(translator_config)
+                if translator_config.translate_audio:
+                    self._set_component_health("translate", "ready", critical=False)
+                else:
+                    self._set_component_health(
+                        "translate",
+                        "disabled",
+                        "Translation is disabled in configuration.",
+                        critical=False,
+                    )
+            except Exception as e:
+                self.translate_engine = None
+                self._set_component_health(
+                    "translate",
+                    "degraded",
+                    f"Translator initialization failed: {e}",
+                    critical=False,
+                )
+        finally:
+            self._finalize_runtime_health()
 
     def init_live2d(self, live2d_model_name: str) -> None:
         logger.info(f"Initializing Live2D: {live2d_model_name}")
@@ -323,9 +596,37 @@ class ServiceContext:
     def init_asr(self, asr_config: ASRConfig) -> None:
         if not self.asr_engine or (self.character_config.asr_config != asr_config):
             logger.info(f"Initializing ASR: {asr_config.asr_model}")
+            asr_model_config = getattr(asr_config, asr_config.asr_model, None)
+            if asr_model_config is None:
+                raise ValueError(
+                    f"ASR configuration block for '{asr_config.asr_model}' is missing."
+                )
+
+            asr_kwargs = (
+                asr_model_config.model_dump()
+                if hasattr(asr_model_config, "model_dump")
+                else {}
+            )
+
+            if asr_config.asr_model == "faster_whisper":
+                current_lang = str(asr_kwargs.get("language") or "").strip().lower()
+                if current_lang in {"", "auto", "none"}:
+                    logger.warning(
+                        "faster_whisper language was not explicitly set. "
+                        "Forcing 'pt' to improve Brazilian Portuguese stability."
+                    )
+                    asr_kwargs["language"] = "pt"
+                elif current_lang in {"pt-br", "pt_br", "ptbr"}:
+                    asr_kwargs["language"] = "pt"
+
+                logger.info(
+                    f"faster_whisper configuration: model={asr_kwargs.get('model_path')}, "
+                    f"language={asr_kwargs.get('language')}, compute_type={asr_kwargs.get('compute_type')}"
+                )
+
             self.asr_engine = ASRFactory.get_asr_system(
                 asr_config.asr_model,
-                **getattr(asr_config, asr_config.asr_model).model_dump(),
+                **asr_kwargs,
             )
             # saving config should be done after successful initialization
             self.character_config.asr_config = asr_config
@@ -335,9 +636,16 @@ class ServiceContext:
     def init_tts(self, tts_config: TTSConfig) -> None:
         if not self.tts_engine or (self.character_config.tts_config != tts_config):
             logger.info(f"Initializing TTS: {tts_config.tts_model}")
+            # Some TTS backends do not require dedicated config blocks.
+            tts_model_config = getattr(tts_config, tts_config.tts_model.lower(), None)
+            tts_kwargs = (
+                tts_model_config.model_dump()
+                if tts_model_config and hasattr(tts_model_config, "model_dump")
+                else {}
+            )
             self.tts_engine = TTSFactory.get_tts_engine(
                 tts_config.tts_model,
-                **getattr(tts_config, tts_config.tts_model.lower()).model_dump(),
+                **tts_kwargs,
             )
             # saving config should be done after successful initialization
             self.character_config.tts_config = tts_config
@@ -391,6 +699,7 @@ class ServiceContext:
                 tool_manager=self.tool_manager,
                 tool_executor=self.tool_executor,
                 mcp_prompt_string=self.mcp_prompt,
+                action_policy=self.action_policy,
             )
 
             logger.debug(f"Agent choice: {agent_config.conversation_agent_choice}")
