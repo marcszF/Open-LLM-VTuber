@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-03-25)
 ## Current Position
 
 Phase: 4 of 4 (UX and Release Readiness)
-Plan: 1 of 2 in current phase
-Status: In progress (Plan 04-01 completed)
-Last activity: 2026-03-25 - Completed Plan 04-01 (UX readiness hardening)
+Plan: 2 of 2 in current phase
+Status: Complete (Plan 04-02 completed, Phase 4 closed)
+Last activity: 2026-03-25 - Completed Plan 04-02 (release readiness automation and closure criteria)
 
-Progress: [#########-] 88%
+Progress: [##########] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 7
-- Average duration: 34 min
-- Total execution time: 4.1 hours
+- Total plans completed: 8
+- Average duration: 32 min
+- Total execution time: 4.2 hours
 
 **By Phase:**
 
@@ -30,11 +30,11 @@ Progress: [#########-] 88%
 | 1 | 2 | 44 min | 22 min |
 | 2 | 2 | 110 min | 55 min |
 | 3 | 2 | 83 min | 41 min |
-| 4 | 1 | 7 min | 7 min |
+| 4 | 2 | 15 min | 8 min |
 
 **Recent Trend:**
-- Last 5 plans: 48 min, 62 min, 34 min, 49 min, 7 min
-- Trend: Improving with faster execution on focused UX hardening plans
+- Last 5 plans: 62 min, 34 min, 49 min, 7 min, 8 min
+- Trend: Stable with continued fast turnaround on focused UX/release plans
 
 *Updated after each plan completion*
 
@@ -55,6 +55,8 @@ Recent decisions affecting current work:
 - [Phase 3]: Normalize raw audio and switch to chunk accumulation for safer ASR handoff performance.
 - [Phase 04]: Added /readiness endpoint combining runtime health and web_tool artifact checks for UX smoke checks.
 - [Phase 04]: Standardized web tool ASR/TTS statuses to loading, ready, no speech detected, error, and reconnecting with actionable guidance.
+- [Phase 04]: Added deterministic release-readiness checker with offline artifact checks and optional --base-url live endpoint smoke checks.
+- [Phase 04]: Mapped UXRL-01/02/03 to command-level release checklist gates and matrix-based smoke pass criteria for Phase 4 closure evidence.
 
 ### Pending Todos
 
@@ -66,6 +68,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-03-25 21:27
-Stopped at: Completed 04-01-PLAN.md
-Resume file: .planning/ROADMAP.md
+Last session: 2026-03-25 21:39
+Stopped at: Completed 04-02-PLAN.md
+Resume file: None (Phase 4 complete)
