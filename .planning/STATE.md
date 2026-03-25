@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-03-25)
 ## Current Position
 
 Phase: 4 of 4 (UX and Release Readiness)
-Plan: 0 of TBD in current phase
-Status: Ready for planning
-Last activity: 2026-03-25 - Completed Phase 3 companion profile delivery and pipeline hardening
+Plan: 1 of 2 in current phase
+Status: In progress (Plan 04-01 completed)
+Last activity: 2026-03-25 - Completed Plan 04-01 (UX readiness hardening)
 
-Progress: [########--] 80%
+Progress: [#########-] 88%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 6
-- Average duration: 39 min
-- Total execution time: 4.0 hours
+- Total plans completed: 7
+- Average duration: 34 min
+- Total execution time: 4.1 hours
 
 **By Phase:**
 
@@ -30,10 +30,11 @@ Progress: [########--] 80%
 | 1 | 2 | 44 min | 22 min |
 | 2 | 2 | 110 min | 55 min |
 | 3 | 2 | 83 min | 41 min |
+| 4 | 1 | 7 min | 7 min |
 
 **Recent Trend:**
-- Last 5 plans: 24 min, 48 min, 62 min, 34 min, 49 min
-- Trend: Stabilizing around medium-complexity execution windows
+- Last 5 plans: 48 min, 62 min, 34 min, 49 min, 7 min
+- Trend: Improving with faster execution on focused UX hardening plans
 
 *Updated after each plan completion*
 
@@ -52,6 +53,8 @@ Recent decisions affecting current work:
 - [Phase 3]: Ship PT-BR companion profile as opt-in config/prompt artifacts without overwriting existing profiles.
 - [Phase 3]: Enforce deterministic turn finalization with playback timeout fallback and single-turn task guards.
 - [Phase 3]: Normalize raw audio and switch to chunk accumulation for safer ASR handoff performance.
+- [Phase 04]: Added /readiness endpoint combining runtime health and web_tool artifact checks for UX smoke checks.
+- [Phase 04]: Standardized web tool ASR/TTS statuses to loading, ready, no speech detected, error, and reconnecting with actionable guidance.
 
 ### Pending Todos
 
@@ -59,11 +62,10 @@ None yet.
 
 ### Blockers/Concerns
 
-- Git commits are currently blocked in this repository until local `user.name` and `user.email` are configured.
 - Runtime config validation command requires dependencies not installed in this environment (`pydantic` missing).
 
 ## Session Continuity
 
-Last session: 2026-03-25 19:45
-Stopped at: Phase 3 execution complete
+Last session: 2026-03-25 21:27
+Stopped at: Completed 04-01-PLAN.md
 Resume file: .planning/ROADMAP.md
