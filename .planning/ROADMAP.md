@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Planning Baseline and Codebase Mapping** - Establish planning artifacts and baseline architecture/risk visibility. (completed 2026-03-25)
 - [x] **Phase 2: Backend Runtime Reliability** - Stabilize startup/config/runtime concerns in core backend services. (completed 2026-03-25)
 - [x] **Phase 3: Conversation and Voice Pipeline Hardening** - Improve ASR/LLM/TTS pipeline reliability and verification. (completed 2026-03-25)
-- [x] **Phase 4: UX and Release Readiness** - Harden frontend/desktop experience and release-facing quality checks. (completed 2026-03-25)
+- [ ] **Phase 4: UX and Release Readiness** - Harden frontend/desktop experience and release-facing quality checks. (awaiting human verification)
 
 ## Phase Details
 
@@ -85,4 +85,4 @@ Phases execute in numeric order: 2 -> 2.1 -> 2.2 -> 3 -> 3.1 -> 4
 | 1. Planning Baseline and Codebase Mapping | 2/2 | Complete | 2026-03-25 |
 | 2. Backend Runtime Reliability | 2/2 | Complete | 2026-03-25 |
 | 3. Conversation and Voice Pipeline Hardening | 2/2 | Complete | 2026-03-25 |
-| 4. UX and Release Readiness | 2/2 | Complete | 2026-03-25 |
+| 4. UX and Release Readiness | 2/2 | Awaiting verification | - |
