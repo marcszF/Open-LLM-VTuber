@@ -103,6 +103,46 @@ def init_webtool_routes(default_context_cache: ServiceContext) -> APIRouter:
             }
         )
 
+    @router.get("/readiness")
+    async def runtime_readiness():
+        """Get readiness status for frontend UX checks and release smoke tests."""
+        runtime = default_context_cache.get_runtime_health()
+        frontend_web_tool_artifacts = {
+            "index": {
+                "path": "web_tool/index.html",
+                "exists": os.path.isfile("web_tool/index.html"),
+            },
+            "main_js": {
+                "path": "web_tool/main.js",
+                "exists": os.path.isfile("web_tool/main.js"),
+            },
+            "recorder_js": {
+                "path": "web_tool/recorder.js",
+                "exists": os.path.isfile("web_tool/recorder.js"),
+            },
+        }
+        frontend_ready = all(
+            artifact["exists"] for artifact in frontend_web_tool_artifacts.values()
+        )
+        runtime_status = runtime.get("runtime_status", "unknown")
+        runtime_ready = runtime_status == "ready"
+
+        return JSONResponse(
+            {
+                "type": "readiness",
+                "ready": frontend_ready and runtime_ready,
+                "checked_at": datetime.utcnow().isoformat() + "Z",
+                "artifacts": frontend_web_tool_artifacts,
+                "frontend": {
+                    "web_tool": {
+                        "artifacts": frontend_web_tool_artifacts,
+                        "all_present": frontend_ready,
+                    }
+                },
+                "runtime": runtime,
+            }
+        )
+
     @router.get("/live2d-models/info")
     async def get_live2d_folder_info():
         """Get information about available Live2D models"""
