@@ -58,7 +58,7 @@ Each task was committed atomically:
 2. **Task 2: Publish release-readiness checklist with measurable gates** - `a9e808b` (docs)
 3. **Task 3: Add regression matrix for UX/runtime release smoke scenarios** - `4b95199` (docs)
 
-**Plan metadata:** pending (recorded after STATE.md + ROADMAP.md update)
+**Plan metadata:** `f038666` (metadata commit), `a897d3a` (summary addendum)
 
 ## Files Created/Modified
 
