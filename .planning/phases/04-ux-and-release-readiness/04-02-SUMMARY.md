@@ -81,11 +81,24 @@ Each task was committed atomically:
 
 ## Deviations from Plan
 
-None - plan executed exactly as written.
+### Auto-fixed Issues
+
+**1. [Rule 3 - Blocking] STATE.md parser mismatch in gsd-tools position/session updates**
+- **Found during:** Post-task state update step
+- **Issue:** `state advance-plan`, `state update-progress`, and `state record-session` returned parse failures against current `STATE.md` field format.
+- **Fix:** Kept successful `gsd-tools` updates for metrics and decisions, then manually updated `STATE.md` current position/progress/session fields and `ROADMAP.md` phase progress.
+- **Files modified:** `.planning/STATE.md`, `.planning/ROADMAP.md`
+- **Verification:** Re-read both files to confirm Phase 4 and plan 04-02 completion state is accurate.
+- **Committed in:** `f038666` (metadata commit)
+
+---
+
+**Total deviations:** 1 auto-fixed (1 blocking workflow parser mismatch)
+**Impact on plan:** No scope change; release deliverables unchanged. Deviation only affected metadata update mechanics.
 
 ## Issues Encountered
 
-None.
+`gsd-tools` state position/session commands could not parse the repository's STATE layout, so those fields were updated manually after using gsd-tools where compatible.
 
 ## User Setup Required
 
